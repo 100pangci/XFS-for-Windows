@@ -1,5 +1,11 @@
 # XFS for Windows
 
+<a name="project-top"></a>
+
+<p align="center"><img src=".github/readme-banner.svg" width="100%" alt="Storage / WinFsp — Access XFS from Windows"></p>
+
+<p align="center"><a href="#guide-1">Download and install</a> &nbsp; · &nbsp; <a href="#guide-4">Current status</a> &nbsp; · &nbsp; <a href="#guide-6">Feature matrix</a></p>
+
 [![CI](https://github.com/100pangci/XFS-for-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/100pangci/XFS-for-Windows/actions/workflows/ci.yml)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](https://mozilla.org/MPL/2.0/)
 
@@ -19,6 +25,8 @@ runtime dependencies.
 > `\\.\PhysicalDriveN` mounted read-write is **not qualified**, and 4Kn/UASP
 > are not qualified. The writer is not a drop-in replacement for the Linux XFS
 > driver: keep backups and do not widen the profile by hand.
+
+<a name="guide-1"></a>
 
 ## Download and install
 
@@ -96,6 +104,8 @@ prototype into a usable driver:
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the baseline, A/B method,
 deterministic I/O-call gates and remaining bottlenecks, and
 [docs/LOCKING.md](docs/LOCKING.md) for the lock hierarchy.
+<a name="guide-4"></a>
+
 ## Current status
 
 Three terms are used consistently below:
@@ -157,6 +167,8 @@ mkfs.xfs -f default.img          # no -n parent=0
 The CI records the exact `mkfs.xfs`/kernel versions and asserts the measured
 feature set. A future default that adds an unsupported feature is refused,
 not assumed to work.
+
+<a name="guide-6"></a>
 
 ## Feature matrix
 
@@ -572,3 +584,7 @@ The detailed ledgers and evidence links live in `docs/`; this is only a map.
 ## License
 
 MPL 2.0. See [LICENSE](LICENSE).
+
+---
+
+<p align="center"><a href="https://github.com/100pangci">100pangci</a> &nbsp; · &nbsp; <a href="#project-top">↑ XFS-for-Windows</a></p>
