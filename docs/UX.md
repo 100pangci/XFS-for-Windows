@@ -28,12 +28,27 @@ manual mount processes running. Unmount releases a filesystem; Eject uses the
 existing automount safe-removal path and can be vetoed by Windows or another
 handle owner. Neither operation replaces the documented recovery command.
 
-The shared `xfswin diagnostics` command produces a read-only local report;
+For **Mount RO** and **Mount RW**, the manager launches a separate CLI
+process. It checks for readiness for up to 30 seconds, matching the drive
+announced by that process to the live mount for the selected UUID. If the
+status stays pending, the process may still finish mounting. Refresh before
+retrying. **Unmount** refuses an enabled automount entry to avoid immediately
+remounting it. Use **Eject** for device removal or **Disable** and refresh.
+
+The shared `xfswin diagnostics` command produces a read-only local report.
 `--json` selects a versioned machine-readable report. Default exports hide
 sensitive identifiers and paths, contain no file contents and do not upload
 anything. `--json --include-identifiers` is an explicit management/inventory
 view and should not be shared as a redacted report. Failed sections retain
-successful results from other sections.
+successful results from other sections. The manager uses identifiers for
+local inventory, but **Export text** and **Export JSON** request redacted
+reports.
+
+When reading JSON in a script, inspect `discovery.state` and
+`partial_failures` even if the process returns zero. A valid diagnostics
+request returns 1 for discovery state `unavailable`. Other states, including
+`permission-denied` and `partial`, can return 0. A device's `read_only`
+value is `null` when access mode is unknown.
 
 Windows GUI behavior and native x64/ARM64 installation need actual Actions
 execution. See `tests/scripts/verify_gui_windows.ps1` for virtual-disk GUI
@@ -51,8 +66,8 @@ window opens and that its process is elevated. Neither step needs a test disk.
 
 ## The happy path
 
-1. Build with WinFsp support and put `winfsp-x64.dll` next to `xfswin.exe`
-   (or install the WinFsp runtime system-wide).
+1. Use a WinFsp-enabled build for your Windows architecture and the shared
+   WinFsp runtime. Setup manages the runtime. Portable users install it separately.
 2. Run `xfswin mount` from an **elevated** PowerShell. Select the filesystem
    and press Enter for an automatic drive letter:
 
@@ -69,8 +84,9 @@ window opens and that its process is elevated. Neither step needs a test disk.
 
    The filesystem is now a normal drive in Explorer.
 
-3. To have it happen automatically, install the service once and enroll the
-   filesystem by UUID:
+3. End the manual session from a second elevated window with `xfswin unmount D:`
+   using the actual drive letter. For automatic mounting, enroll the UUID.
+   Skip `automount install` if setup already registered the service.
 
    ```powershell
    PS> xfswin automount install
@@ -266,8 +282,9 @@ xfswin automount status
 xfswin automount stop
 xfswin automount uninstall
 
-xfswin automount enable <uuid|label|number> [--drive <E:|auto>]
+xfswin automount enable [<uuid|label|number>] [--drive <E:|auto>]
 xfswin automount disable <uuid|label|number>
+xfswin automount eject <drive|uuid>
 xfswin status
 ```
 
@@ -277,10 +294,15 @@ full path of the current `xfswin.exe`. If the executable is moved, run
 `uninstall` and `install` again. `uninstall` stops the service first and keeps
 the configuration file so enrollments survive a reinstall.
 
-`enable` without a selector opens the same interactive menu as `mount`.
-`disable` needs a selector; an offline UUID is accepted for read-only entries.
+Run `enable` without a selector from an interactive terminal to choose a filesystem.
+`disable` requires a selector. A saved UUID can be disabled while the device is offline. The entry and its identity pins remain in the configuration.
 The running service watches the configuration file and applies changes without
 a restart.
+
+For `eject`, a drive letter must identify a live service-owned mount.
+A successful filesystem release can return 0 even if the subsequent Windows
+eject request was vetoed. Check the message for
+`the device could not be ejected` and wait for confirmed safe removal before disconnecting a device.
 
 `xfswin status` always prints the service state explicitly: `not installed`,
 `stopped`, `start pending`, `running`, and so on. It also prints the
@@ -329,7 +351,7 @@ every insertion.
 
 `removal-policy-overridden` records that xfswin itself switched the device's
 Windows removal policy to Better performance. Only then does `automount
-disable` restore the Windows default; a removal policy the user set in Device
+disable` attempt to restore the Windows default; a removal policy the user set in Device
 Manager is never removed by xfswin.
 
 ### Read-only default and the read-write boundary
@@ -449,7 +471,7 @@ sessions it owns; manually mounted drives (`xfswin mount`) are left alone.
 | Symptom | Meaning / action |
 |---|---|
 | `device discovery requires administrator privileges` | Run from an elevated PowerShell. Discovery opens raw disks read-only. |
-| `This build was compiled without WinFsp support` | Reconfigure with `-DXFSWIN_BUILD_WINFSP=ON` and the WinFsp SDK, and make `winfsp-x64.dll` available. |
+| `This build was compiled without WinFsp support` | Reconfigure with `-DXFSWIN_BUILD_WINFSP=ON` and the matching SDK. Check for `xfswin: WinFsp mount support enabled` and install the shared runtime. |
 | `The configured drive letter G: is already in use` | Informational: the mount used another letter instead - the volume's own RAW letter, the letter this filesystem used before reinsertion, or the first free one from `D:` through `Z:`. |
 | `the XFS journal is not clean` | Repair/recover the filesystem, or pass `--force-unsafe-ro` for a manual read-only mount. Automount never overrides this. |
 | Service status is `stopped` | No automatic mounts happen. Start it with `xfswin automount start`. |
@@ -458,7 +480,7 @@ sessions it owns; manually mounted drives (`xfswin mount`) are left alone.
 | RAW `F:` and XFS `G:` both visible | The takeover was refused (multiple letters, non-RAW volume, or an identity mismatch). Run `xfswin status --debug` and the event log; do not assign the RAW letter manually while the service owns the mount. |
 | `A:`/`B:` rejected | Windows conventions reserve them; choose another letter. |
 | Windows says the USB device cannot be stopped | The filesystem release did not complete before Windows' removal request returned: another process still holds the disk, or the release timed out. The service answers with a veto, so Windows leaves the device attached and the mount stays intact. Close whatever holds the drive (Explorer window, antivirus scan) and retry, or run `xfswin automount eject <drive>` for the explicit result text. |
-| USB device absent from Safely Remove Hardware | `automount enable --rw` switches a removable disk to Windows **Better performance**; reinsert it once and the taskbar lists the device. Clicking the tray entry releases the filesystem through the automount service and lets Windows finish the removal — no `automount eject` needed. `--quick-removal` selects the Quick removal default instead (and undoes an earlier Better performance enrollment), where the taskbar may never list the device: eject with `xfswin automount eject` and unplug directly. |
+| USB device absent from Safely Remove Hardware | Check the removal policy and any warnings from enrollment. Windows may omit Quick removal devices. For a service-owned mount use `xfswin automount eject <drive>` and check the hardware ejection result before disconnecting. |
 | `the XFS journal is dirty` after an unplug | The metadata flush was interrupted. Run `xfswin recover` against the exact raw device, as Administrator, after confirming its identity. Automount refuses a dirty journal until recovery is complete. |
 
 ## Automated coverage

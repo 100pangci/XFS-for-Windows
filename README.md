@@ -204,13 +204,18 @@ recovery may touch them.
 
 ## Development quick start
 
-Build first (see [Development](#development)):
+For the Windows mount and automount examples, install the matching WinFsp
+SDK and shared runtime, then build from the repository root. If CMake cannot
+locate the SDK, set `WINFSP_ROOT` to the directory containing `inc` and `lib`.
+Check the configure output for `xfswin: WinFsp mount support enabled`. A
+development build can finish with mount support disabled when the SDK is
+missing. For core-only tests see [Development](#development).
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-  -DXFSWIN_BUILD_TESTS=ON -DXFSWIN_BUILD_WINFSP=OFF
+  -DXFSWIN_BUILD_TESTS=ON -DXFSWIN_BUILD_WINFSP=ON
 cmake --build build --config RelWithDebInfo
-$exe = "build\src\RelWithDebInfo\xfswin.exe"
+$exe = (Resolve-Path .\build\src\RelWithDebInfo\xfswin.exe).Path
 ```
 
 ### Mounting XFS media attached to Windows
@@ -221,24 +226,33 @@ read-only and therefore needs Administrator rights.
 ```powershell
 & $exe devices                 # what XFS filesystems are attached
 & $exe mount                   # pick one from the menu, drive letter [auto]
-& $exe unmount D:
 ```
 
-Optionally let a resident service do it whenever the media is inserted:
+Keep the mount process running while using the drive. From a second elevated
+PowerShell window in the repository root, request unmount using the letter actually
+assigned (shown here as `D:`). Wait for the first process to finish.
 
 ```powershell
-& $exe automount install
+& .\build\src\RelWithDebInfo\xfswin.exe unmount D:
+```
+
+For a persistent service, use a stable installation directory. Setup already
+registers the service. For a portable copy, point `$exe` at that copy and
+register it once. Replace the sample UUID with the one from `devices`.
+
+```powershell
+& $exe automount install      # portable copy only, if not yet registered
 & $exe automount enable 11111111-1111-4111-8111-111111111111 --drive auto
 & $exe automount start
 ```
 
-Insert the device and it appears in Explorer as a normal drive; `$exe status`
-shows the service state, configured filesystems and live mounts. When Windows
+An enrolled device appears in Explorer after a successful mount. Run
+`& $exe status` to see the service state, configured filesystems and live mounts. When Windows
 assigned the RAW volume a letter (`F:` with the "You need to format" prompt),
 the service takes that letter over and mounts the filesystem there instead of
 adding a second drive; a failed mount restores the original Windows mount
 point. Automount is **read-only by default**. For automatic read-write, enroll
-the device once with `$exe automount enable <uuid> --rw` and confirm the
+the device once with `& $exe automount enable $uuid --rw` after setting `$uuid` to the filesystem UUID and confirm the
 identity pins it prints (in a script, `--yes-i-really-mean-it`); subsequent
 insertions mount read-write only when the UUID, serial/stable id, size and
 device class all still match, otherwise they fall back to read-only. Canonical
@@ -255,12 +269,16 @@ removable hardware with DEV-1R evidence is the Samsung Flash Drive (serial
 and all fixed physical-disk read-write remain **NOT READY**.
 
 The configuration is `%ProgramData%\xfswin\automount.ini` (UUID-keyed and
-versioned). To disable automount completely, run `automount disable <uuid>`,
-`automount stop`, `automount uninstall`, and remove that file. See
+versioned). Use `automount disable <uuid>` for one registration. This retains the entry
+and its identity pins. For service removal and deliberate configuration
+cleanup, follow the [uninstall guide](docs/INSTALL.md#upgrade-and-uninstall). See
 [docs/UX.md](docs/UX.md) for the drive-letter rules, Explorer volume
 properties, event/retry semantics, troubleshooting and the CI coverage.
 
 ### Read-only mount and inspection
+
+Use a new scratch image in an empty working directory. The first two
+commands create and format it. Inspection and the final mount are read-only.
 
 ```powershell
 & $exe mkimage test.img 300M
@@ -273,8 +291,17 @@ properties, event/retry semantics, troubleshooting and the CI coverage.
 
 ### Read-write (images; real devices under DEV-1/DEV-1R qualification)
 
+Finish the read-only mount above before opening the image for writing.
+
 ```powershell
 & $exe mount test.img X: --rw
+```
+
+Use a second window to run `.\xfswin.exe unmount X:` from the executable
+directory. Wait for the mount host to exit before making direct changes to
+the image. The following commands operate on an unmounted scratch image.
+
+```powershell
 & $exe create test.img /file --rw
 & $exe pwrite test.img /file 0 --rw --text=hello
 & $exe mkdir test.img /dir --rw
@@ -302,6 +329,9 @@ no-ops.
 
 ### Formatting modern / parent-pointer images
 
+These are alternative formats. Choose **one** for an unmounted, disposable
+image. Formatting replaces the existing filesystem.
+
 ```powershell
 & $exe format test.img --yes-i-really-mean-it --modern-inode-profile
 & $exe format test.img --yes-i-really-mean-it --parent
@@ -314,6 +344,11 @@ the xfsprogs coupling. `--modern-default-profile` enables the 7.2 reference
 default feature set (minus metadir/realtime/quota).
 
 ### Extended attributes and reflinks
+
+These examples assume existing files on an unmounted scratch image. Use
+`/file` for the xattr example. The reflink example needs a reflink-enabled
+filesystem, a source file `/src` with at least 4096 bytes and a destination
+file `/dst`.
 
 ```powershell
 & $exe xattr set test.img /file user.alpha hello --rw
@@ -523,13 +558,16 @@ single owner of each filesystem invariant.
 | [docs/INSTALL.md](docs/INSTALL.md) | installation, WinFsp prerequisite, first mount, upgrade, uninstall and preserved configuration |
 | [INSTALLER.md](INSTALLER.md) | native Rust setup, WinFsp ownership and license, service maintenance, rollback and package build interface |
 | [RELEASE.md](RELEASE.md) | maintainer release gate, provenance evidence, signing, manifest and rollback |
-| [narrowUX.md](narrowUX.md) | the intentionally limited first packaged UX |
+| [narrowUX.md](narrowUX.md) | native manager, CLI and service entry points for the packaged release |
 
 ## Development
 
 Requirements: Windows 10/11, Visual Studio 2022 (C++20), CMake ≥ 3.24.
-WinFsp SDK is optional; without it the CLI still builds and only the `mount`
-command is unavailable.
+The WinFsp SDK is optional for image inspection and core tests. A Windows
+build without it still supports `devices`, `diagnostics` and image inspection,
+but `mount`, `unmount`, `automount`, `status` and the adapter `selftest` are
+unavailable. The test builds below intentionally disable WinFsp. Use the
+[Windows quick start](#development-quick-start) for mounting.
 
 The portable core and test suite also build on Linux (the Windows CLI and
 WinFsp adapter are not built there):

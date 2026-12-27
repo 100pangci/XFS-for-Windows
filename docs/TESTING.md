@@ -782,9 +782,11 @@ and `Assert-UxNoWrites`, which re-hashes the fixture files after a scenario.
 Because the disks are attached read-only and the images are hashed before and
 after, any write performed by discovery or a read-only mount fails the test.
 
-The Windows verification scripts, all requiring elevation and a WinFsp-enabled
-`xfswin.exe` with `winfsp-x64.dll` next to it (the Linux oracle runs on the
-artifact instead):
+The Windows UX verification jobs use elevation, the installed WinFsp runtime
+and a WinFsp-enabled `xfswin.exe`. The x64 test artifact also stages
+`winfsp-x64.dll` beside the executable. This layout is specific to CI.
+The release manifest rejects app-local WinFsp DLLs in the portable package.
+The Linux oracle runs on the resulting disk artifact.
 
 * `verify_ux_discovery_windows.ps1` — `xfswin devices` over `no-xfs`,
   `single-vhdx`, `whole-disk-vhd`, `multi-partition` (exactly two XFS entries,
@@ -809,8 +811,9 @@ artifact instead):
   inserted, default read-only, service restart, removal and immediate
   reinsertion (fresh mount, one session only), preferred letter `C:`
   fallback, two same-label/different-UUID devices with independent mounts and
-  serial numbers, and read-write enrollment refused without
-  `--device-write-qualification`.  This script is CI-only.
+  serial numbers, and rejection of the legacy `--rw-experimental` enrollment
+  without `--device-write-qualification` (exit code 3). Canonical `--rw`
+  enrollment is covered by the takeover test below. This script is CI-only.
 * `verify_ux_takeover_windows.ps1` — the drive-letter takeover and persistent
   read-write pass on the `single-basic` fixture (the XFS payload on a
   Microsoft basic-data partition, the only partition type Windows gives a RAW

@@ -40,6 +40,16 @@ hardware qualification limits before any explicit read-write request. An
 unsupported filesystem or dirty journal must be handled through the documented
 CLI policy; the manager does not repair or recover it automatically.
 
+For a one-time mount, select the discovered filesystem, choose **Auto** or a
+preferred drive letter and click **Mount RO**. If discovery lacks permission,
+use **Run elevated**. **Enroll RO** saves a service registration for future
+connections. It is a separate action.
+
+A pending mount can still be running. Click **Refresh** and check the drive
+before trying again. Use **Open** for an active drive. If **Unmount** reports
+that automount is enabled, use **Eject** for removal or **Disable** and then
+**Refresh** to stop automatic mounting for that filesystem.
+
 Closing the management window does not stop the automount service. Unmounting
 releases a filesystem session; ejecting asks the existing safe-removal path to
 release the entire removable device. Only unplug after the removal result says
@@ -48,7 +58,8 @@ it is safe. Another filesystem or process on that device can veto removal.
 Diagnostics are generated locally and are read-only. The default export hides
 identifiers and private paths, contains no user file contents and is not
 uploaded. A partial report retains successful checks alongside unavailable or
-failed checks. CLI equivalents are:
+failed checks. Use **Export text** or **Export JSON** to save a redacted
+report. These exports use the following CLI commands.
 
 ```powershell
 & .\xfswin.exe diagnostics
@@ -76,7 +87,14 @@ results.
 
 A normal mount is read-only. `xfswin devices` and discovery of raw disks require Administrator rights. WinFsp is required for a mounted drive. The full CLI, drive-letter rules and automount behavior are in the [UX guide](https://github.com/100pangci/XFS-for-Windows/blob/main/docs/UX.md).
 
-For a VHD or image file, an explicit mount can be requested with a drive letter:
+Keep the PowerShell session hosting the manual mount open. To stop it, open
+a second elevated PowerShell in the executable directory, run
+`.\xfswin.exe unmount X:` with the assigned letter, then wait for the first
+command to exit.
+
+For a VHD or VHDX, attach it in Windows first and select the discovered
+filesystem. For a raw image containing an XFS filesystem directly, pass the
+file path and an available drive letter.
 
 ```powershell
 & $exe mount .\disk.img X:
@@ -115,15 +133,15 @@ Read-write automount is a separate, explicit enrollment. The command displays th
 
 Do not enroll a physical device for read-write unless its device class and hardware are explicitly qualified. Identity pins prevent a different device with the same filesystem UUID from inheriting write access. See the [UX guide](https://github.com/100pangci/XFS-for-Windows/blob/main/docs/UX.md) and the qualification records for the exact boundaries.
 
-When `automount enable --rw` enrolls a removable disk, xfswin also switches that disk's Windows removal policy to **Better performance** (a per-device, reversible setting). This enables Windows write caching and makes the disk appear in the taskbar's **Safely Remove Hardware** list. The policy change requires Administrator privileges; reinsert the disk once for it to take effect. It never replaces the DEV-1 qualification or identity pins — those remain the only authority for writable access.
+By default, during read-write enrollment of a removable disk, xfswin requests the per-device **Better performance** removal policy. Windows can reject this request without preventing enrollment. Check for a warning about the policy change and confirm the current setting in Device Manager. The policy change requires Administrator privileges; reinsert the disk once for it to take effect. It never replaces the DEV-1 qualification or identity pins — those remain the only authority for writable access.
 
 Pass `--quick-removal` to select Windows' default **Quick removal** policy instead (including when an earlier enrollment had switched the disk to Better performance):
 
 ```powershell
-& $exe automount enable <fs> --rw --yes-i-really-mean-it --quick-removal
+& $exe automount enable 11111111-1111-4111-8111-111111111111 --rw --quick-removal
 ```
 
-Quick removal devices may still be absent from the Safely Remove Hardware list because Windows treats an unplug as safe by design — which does not hold for a mounted XFS filesystem. The service answers Windows' own removal request, so a device the tray does list can be ejected there; otherwise run `automount eject` first. `automount disable` also restores the default policy; an ordinary upgrade or uninstall does not change Windows device settings.
+Quick removal devices may still be absent from the Safely Remove Hardware list because Windows treats an unplug as safe by design — which does not hold for a mounted XFS filesystem. The service answers Windows' own removal request, so a device the tray does list can be ejected there; otherwise run `automount eject` first. `automount disable` attempts to restore the default policy only for an override recorded by xfswin. Check its output for restoration warnings. An ordinary upgrade or uninstall leaves Windows device settings alone.
 
 ## Remove a USB device safely
 
@@ -141,7 +159,14 @@ The command-line path remains available and is the reliable one for devices the 
 & $exe automount eject F:
 ```
 
-Replace `F:` with the mounted drive letter, or pass the filesystem UUID. The command stops the session, flushes metadata, restores the Windows volume mount point and then asks Windows to eject the removable device that carries the disk; automatic mounting is suspended while that device stays attached. Once it reports the outcome, unplug the device if Windows did not already remove it.
+Replace `F:` with a drive letter owned by the automount service, or pass the filesystem UUID. For a manual mount, use `unmount` first and then request safe removal through Windows. For a service-owned mount, `automount eject` requests session shutdown, a metadata flush and restoration of the Windows volume mount point. The CLI then requests hardware ejection for the identified removable device. Automatic mounting stays suspended while that device remains attached. Read the result before unplugging.
+
+**Check both the filesystem and the device.** The command can return exit
+code 0 after releasing the filesystem even if Windows refused hardware
+ejection. If the output includes `the device could not be ejected`, keep the
+device connected, close applications using it and retry safe removal in
+Windows. Wait for confirmation that the device was ejected or that Windows
+considers it safe to remove.
 
 Reinsert the device to mount it again automatically.
 
@@ -168,7 +193,7 @@ Do not delete `%ProgramData%\xfswin` as part of this cleanup. The package mainte
 
 ## Remove saved automount settings intentionally
 
-Uninstall deliberately preserves settings. To remove an enrollment while the product is still installed, disable it by UUID:
+Uninstall deliberately preserves settings. To stop automatic mounting for one filesystem while retaining its saved registration and identity pins, disable it by UUID:
 
 ```powershell
 & $exe automount disable 11111111-1111-4111-8111-111111111111
