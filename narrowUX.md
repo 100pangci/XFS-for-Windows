@@ -4,23 +4,26 @@ This document records the intentionally small user-facing surface for the first 
 
 ## Product entry points
 
-REL-1 offers two ways to obtain the same command-line product:
+Both packages contain the native Windows manager and command-line tools.
 
 - A per-machine native Rust setup for users who want a stable install path and managed service lifecycle.
-- A portable ZIP for users who want to extract and run the CLI themselves. Portable means the product files need no installer; mounting still requires the shared WinFsp runtime.
+- A portable ZIP for users who want to run `xfswin-gui.exe` and `xfswin.exe` from the same extracted folder. Mounting requires the shared WinFsp runtime.
 
-The product has no GUI, tray icon, background updater or account flow. The `xfswin` command and Windows service are the product interface. Product files live under `%ProgramFiles%\XFS-for-Windows` by default; automount settings and identity enrollment live under `%ProgramData%\xfswin`.
+The Win32 manager calls the CLI for discovery, mount operations and local diagnostics. Closing it leaves independent mount processes and the automount service running. The product has no separate tray icon, background updater or account flow. Setup places files under `%ProgramFiles%\XFS-for-Windows`. Automount settings and identity enrollment live under `%ProgramData%\xfswin`.
 
 ## Quiet first run
 
 Setup installs and starts the automount service, but creates no XFS enrollment. The service therefore runs idle and mounts nothing on a clean install. Setup does not scan disks, show a drive picker, format or repair media, or choose a writable mode for the user.
 
-To mount attached media, run `xfswin devices` and `xfswin mount` in elevated PowerShell. The interactive mount selects a filesystem and drive letter; the normal mode is read-only. Discovery and raw-device operations require Administrator rights. WinFsp must be available for a mounted drive.
+For a single read-only mount, open the manager, choose **Run elevated** if required, select a discovered filesystem and use **Mount RO**. Click **Refresh** and check the assigned drive before choosing **Open**. Use **Enroll RO** only if you want the service to mount the filesystem again on future connections.
+
+For the equivalent manual CLI flow, run `.\xfswin.exe devices` and `.\xfswin.exe mount` in elevated PowerShell from the product directory. The interactive mount selects a filesystem and drive letter; the normal mode is read-only. Discovery and raw-device operations require Administrator rights. WinFsp must be available for a mounted drive.
 
 Automount is opt-in by filesystem UUID. The ordinary first enrollment is read-only:
 
 ```powershell
-xfswin automount enable <uuid> --drive auto
+$uuid = Read-Host 'Enter the filesystem UUID shown by devices'
+& .\xfswin.exe automount enable $uuid --drive auto
 ```
 
 A user who explicitly chooses read-write must use the supported `--rw` enrollment, review the detected identity pins and confirm them. A saved enrollment never widens the product's filesystem-profile or hardware-qualification boundaries. See [docs/UX.md](docs/UX.md) and the qualification records before enabling writes.

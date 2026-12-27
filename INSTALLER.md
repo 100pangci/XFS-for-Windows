@@ -1,6 +1,6 @@
 # Windows installer design
 
-REL-1 introduces a native x64 and ARM64 Windows installer for the first `0.x` product delivery. Its scope is installing the CLI, WinFsp adapter, documentation and the existing automount service. It does not change XFS formats, transactions, journaling, recovery, writable-profile policy or device qualification.
+REL-1 introduces a native x64 and ARM64 Windows installer for the first `0.x` product delivery. Its scope is installing the CLI, native manager, WinFsp adapter, documentation and the existing automount service. It does not change XFS formats, transactions, journaling, recovery, writable-profile policy or device qualification.
 
 ## Installer choice
 
@@ -18,7 +18,7 @@ The product version has a single source: the `VERSION` argument of `project()` i
 
 ## Files and persistent state
 
-The setup places `xfswin.exe`, `uninstall.exe`, documentation and the WinFsp notices under `%ProgramFiles%\XFS-for-Windows`. The installed executable path is the stable target used by service maintenance. The uninstaller is a copy of the setup executable.
+The setup places `xfswin.exe`, `xfswin-gui.exe`, `uninstall.exe`, documentation and the WinFsp notices under `%ProgramFiles%\XFS-for-Windows`. The installed executable path is the stable target used by service maintenance. The uninstaller is a copy of the setup executable.
 
 Files in `%ProgramData%\xfswin` are never owned by setup: `automount.ini`, UUID enrollments, read-write identity pins and other user configuration survive upgrades and ordinary uninstall. Setup writes product/ARP registration under `HKLM\SOFTWARE\XFS-for-Windows` and `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{7C4E2D19-6B8A-4F53-A1D0-3E9B5C7A2F64}`.
 
@@ -52,7 +52,8 @@ The manifest records schema version, product version, Git SHA, architecture and 
 - rejects unsafe paths, symbolic links and unlisted files;
 - verifies every manifest hash;
 - verifies the pinned WinFsp MSI hash independently;
-- requires `app/xfswin.exe` to have the native PE machine for the setup architecture;
+- requires both `app/xfswin.exe` and `app/xfswin-gui.exe` to have the native PE machine for the setup architecture;
+- requires the first-use guide at `app/docs/INSTALL.md`;
 - requires `version.json` to identify the same product version, Git SHA, architecture and a clean production Release build;
 - rejects any `winfsp*.dll` in the app payload.
 
@@ -94,8 +95,9 @@ xfswin-setup.exe /version
 xfswin-setup.exe /help
 ```
 
-- `/quiet` suppresses all UI and prompts; `/passive` shows progress without questions.
-- `/log <path>` writes the setup log.
+- Use the actual downloaded setup filename in place of `xfswin-setup.exe`. The parser also accepts `/silent` for `/quiet`, `/remove` for `/uninstall` and `/?` for help.
+- For valid operations, `/quiet` suppresses setup UI and `/passive` displays progress without confirmation questions. Combining them is an argument error (exit code 2).
+- `/log <path>` selects the setup log. The default path is `xfswin-setup-<pid>-<seconds>.log` in the process temporary directory.
 - `/norestart` is accepted for compatibility; setup never reboots.
 - A failed setup returns a nonzero exit code (1603 for a general failure, 1602 for a user cancellation, 1618 for another setup, 1633 for an unsupported platform, 1638 for a downgrade).
 - `/test-fail before-service|after-files|service-start|verify` exists only in the acceptance test setup built with the `test-fail` Cargo feature. The public setup rejects it. `verify` lets apply and service startup succeed before verification reports failure, exercising service quiescence before file rollback. These injections do not add runtime filesystem hooks or user settings.
